@@ -8,6 +8,7 @@ export function TypingPanel({
   started,
   completed,
   elapsedSeconds,
+  timerLabel,
   metrics,
   modeLabel,
   onRestart,
@@ -148,7 +149,7 @@ export function TypingPanel({
 
           <div className="flex flex-wrap gap-2">
             <span className="rounded-full border border-cyan-500/30 bg-cyan-500/10 px-3 py-1 text-sm text-cyan-300">
-              {started ? `${elapsedSeconds.toFixed(1)}s` : 'Ready'}
+              {timerLabel}
             </span>
             <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-sm text-emerald-300">
               {completed ? 'Complete' : 'In progress'}

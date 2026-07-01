@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -e
+
+echo "[pre-push] Running pre-push checks: lint then build"
+
+# Run lint if available
+if npm run lint --silent; then
+  echo "[pre-push] Lint passed"
+else
+  echo "[pre-push] Lint failed. Aborting push." >&2
+  exit 1
+fi
+
+# Run build to ensure production bundle builds
+if npm run build --silent; then
+  echo "[pre-push] Build passed"
+else
+  echo "[pre-push] Build failed. Aborting push." >&2
+  exit 1
+fi
+
+echo "[pre-push] All checks passed. Proceeding with push."

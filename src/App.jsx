@@ -39,6 +39,38 @@ function buildPassageCatalog() {
 
 const passageCatalog = buildPassageCatalog()
 
+const faqItems = [
+  {
+    question: 'What is JustMyType?',
+    answer: 'JustMyType is a lightweight typing practice site designed for short, fast rounds of typing with instant results and performance stats.',
+  },
+  {
+    question: 'How does the timer work?',
+    answer: 'In time mode, the timer counts down from the selected minute value to zero, and the test ends automatically when the clock reaches 0.',
+  },
+  {
+    question: 'Can I keep track of my progress?',
+    answer: 'Your recent sessions are stored locally in your browser so you can review your latest results and consistency over time.',
+  },
+  {
+    question: 'Why should I use landscape mode?',
+    answer: 'Landscape layout gives you more room for the typing passage and controls, making the experience easier to use on smaller screens.',
+  },
+]
+
+const socialLinks = [
+  { label: 'Facebook', href: 'https://facebook.com/justmytype' },
+  { label: 'Twitter', href: 'https://twitter.com/justmytype' },
+  { label: 'Instagram', href: 'https://instagram.com/justmytype' },
+  { label: 'LinkedIn', href: 'https://linkedin.com/company/justmytype' },
+]
+
+function formatTime(seconds) {
+  const minutes = Math.floor(seconds / 60)
+  const remainingSeconds = Math.floor(seconds % 60)
+  return `${minutes}:${remainingSeconds.toString().padStart(2, '0')}`
+}
+
 function calculateConsistency(rawSpeeds) {
   if (!rawSpeeds.length) return 100
 
@@ -58,6 +90,7 @@ function App() {
   const [isPageTransitioning, setIsPageTransitioning] = useState(false)
   const [isResultsTransitioning, setIsResultsTransitioning] = useState(false)
   const [transitionLeaving, setTransitionLeaving] = useState(false)
+  const [showOrientationPrompt, setShowOrientationPrompt] = useState(false)
   const [typedValue, setTypedValue] = useState('')
   const [started, setStarted] = useState(false)
   const [completed, setCompleted] = useState(false)
@@ -66,6 +99,7 @@ function App() {
   const [metrics, setMetrics] = useState({ wpm: 0, cpm: 0, rawSpeed: 0, consistency: 0, elapsedSeconds: '0.0s' })
   const [savedSnapshot, setSavedSnapshot] = useState(null)
   const [sessionHistory, setSessionHistory] = useState([])
+  const [openFAQIndex, setOpenFAQIndex] = useState(-1)
   const [isPortrait, setIsPortrait] = useState(false)
   const [testMode, setTestMode] = useState('words')
   const [goalValue, setGoalValue] = useState(30)
@@ -74,6 +108,7 @@ function App() {
   const startTimeRef = useRef(null)
   const inputRef = useRef(null)
   const speedSamplesRef = useRef([])
+  const errorPositionsRef = useRef(new Set())
 
   useEffect(() => {
     const enterTimer = window.setTimeout(() => {
@@ -102,18 +137,53 @@ function App() {
     }
   }, [])
 
+  const orientationPromptRef = useRef(false)
+
   useEffect(() => {
     const updateOrientation = () => {
-      setIsPortrait(window.innerHeight >= window.innerWidth)
+      const portrait = window.matchMedia('(orientation: portrait)').matches || window.innerHeight > window.innerWidth
+      const isSmallScreen = window.innerWidth <= 768
+      const prompt = portrait && isSmallScreen
+      setIsPortrait(portrait)
+      setShowOrientationPrompt(prompt)
+
+      if (orientationPromptRef.current && !prompt) {
+        window.location.reload()
+      }
+
+      orientationPromptRef.current = prompt
     }
 
     updateOrientation()
+    const mediaQuery = window.matchMedia('(orientation: portrait)')
+    if (mediaQuery.addEventListener) {
+      mediaQuery.addEventListener('change', updateOrientation)
+    } else if (mediaQuery.addListener) {
+      mediaQuery.addListener(updateOrientation)
+    }
     window.addEventListener('resize', updateOrientation)
-    return () => window.removeEventListener('resize', updateOrientation)
+    window.addEventListener('orientationchange', updateOrientation)
+    return () => {
+      if (mediaQuery.removeEventListener) {
+        mediaQuery.removeEventListener('change', updateOrientation)
+      } else if (mediaQuery.removeListener) {
+        mediaQuery.removeListener(updateOrientation)
+      }
+      window.removeEventListener('resize', updateOrientation)
+      window.removeEventListener('orientationchange', updateOrientation)
+    }
   }, [])
 
   useEffect(() => {
-    if (!started || completed) return undefined
+    // When the prompt is shown we simply keep the overlay visible and
+    // scroll to top. We do NOT force landscape or rotate the document.
+    if (!showOrientationPrompt) return
+
+    window.scrollTo(0, 0)
+  }, [showOrientationPrompt])
+
+  useEffect(() => {
+    if (!started || completed || activePage !== 'home' || showOrientationPrompt) return undefined
 
     const interval = window.setInterval(() => {
       setElapsedSeconds((value) => {
@@ -127,16 +197,19 @@ function App() {
     }, 100)
 
     return () => window.clearInterval(interval)
-  }, [started, completed, goalValue, testMode])
+  }, [started, completed, goalValue, testMode, activePage, showOrientationPrompt])
 
   useEffect(() => {
     const totalTyped = typedValue.length
-    const correctChars = [...typedValue].filter((char, index) => char === sampleText[index]).length
+    const totalExpected = sampleText.length || 1
     const minutes = elapsedSeconds / 60 || 0.0001
     const wpm = Math.max(0, Math.round(totalTyped / 5 / minutes))
     const cpm = Math.max(0, Math.round(totalTyped / minutes))
     const rawSpeed = Math.max(0, Math.round(totalTyped / minutes))
-    const accuracyBase = totalTyped === 0 ? 100 : Math.round((correctChars / Math.max(1, totalTyped)) * 100)
+
+    // accuracy: count persistent per-position mistakes against full test length
+    const mistakesCount = errorPositionsRef.current.size || 0
+    const accuracyBase = totalExpected === 0 ? 100 : Math.round(((totalExpected - mistakesCount) / totalExpected) * 100)
     const rawAccuracy = Math.min(100, Math.max(0, accuracyBase))
     const currentSecond = Math.floor(elapsedSeconds)
 
@@ -178,6 +251,12 @@ function App() {
     })
     window.sessionStorage.setItem('typing-test-snapshot', JSON.stringify(metrics))
   }, [completed, metrics, testMode, goalValue])
+
+  useEffect(() => {
+    if (!completed && started && typedValue.length === sampleText.length) {
+      setCompleted(true)
+    }
+  }, [typedValue, sampleText, started, completed])
 
   useEffect(() => {
     const onKeyDown = (event) => {
@@ -225,10 +304,30 @@ function App() {
 
     nodes.forEach((node) => observer.observe(node))
     return () => observer.disconnect()
-  }, [activePage])
+  }, [activePage, completed])
+
+  const abortActiveTest = () => {
+    if (!started || completed) return
+    setTypedValue('')
+    setStarted(false)
+    setCompleted(false)
+    setElapsedSeconds(0)
+    setMetrics({ wpm: 0, cpm: 0, rawSpeed: 0, rawAccuracy: 100, consistency: 100, elapsedSeconds: '0.0s' })
+    setActiveKey(null)
+    startTimeRef.current = null
+    speedSamplesRef.current = []
+    errorPositionsRef.current = new Set()
+  }
 
   const handlePageChange = (nextPage) => {
     if (nextPage === activePage) return
+    if (activePage === 'home' && started && !completed) {
+      abortActiveTest()
+    }
+    if (activePage === 'faq') {
+      setOpenFAQIndex(-1)
+    }
+
     setIsPageTransitioning(true)
     setTransitionLeaving(false)
     window.setTimeout(() => {
@@ -258,6 +357,7 @@ function App() {
     setActiveKey(null)
     startTimeRef.current = null
     speedSamplesRef.current = []
+    errorPositionsRef.current = new Set()
   }
 
   const handleRestart = () => {
@@ -272,23 +372,30 @@ function App() {
     }
 
     if (nextValue.length <= sampleText.length) {
+      // Record any positions that were mistyped at any point. Positions
+      // remain marked even if corrected later to preserve mistake history.
+      for (let i = 0; i < nextValue.length; i += 1) {
+        if (nextValue[i] !== sampleText[i]) {
+          errorPositionsRef.current.add(i)
+        }
+      }
+
       setTypedValue(nextValue)
       if (nextValue.length === sampleText.length) {
+        setCompleted(true)
         setIsResultsTransitioning(true)
-        setTransitionLeaving(false)
+        setTransitionLeaving(true)
         window.setTimeout(() => {
-          setCompleted(true)
-          setTransitionLeaving(true)
-          window.setTimeout(() => {
-            setIsResultsTransitioning(false)
-            setTransitionLeaving(false)
-          }, 420)
-        }, 350)
+          setIsResultsTransitioning(false)
+          setTransitionLeaving(false)
+        }, 420)
       }
     }
   }
 
   const modeLabel = testMode === 'words' ? `${goalValue} words` : `${goalValue} min`
+  const timeLeft = testMode === 'time' ? Math.max(0, goalValue * 60 - elapsedSeconds) : elapsedSeconds
+  const timerLabel = !started ? 'Ready' : testMode === 'time' ? formatTime(timeLeft) : `${elapsedSeconds.toFixed(1)}s`
 
   const renderInfoPage = (title, description, bullets) => (
     <div className="min-h-screen bg-slate-950 text-slate-100">
@@ -299,7 +406,7 @@ function App() {
           variant="secondary"
           className="mb-6 inline-flex w-fit items-center"
         >
-          ← Back to typing test
+          Back
         </Button>
         <section className="page-shell rounded-[2.5rem] border border-slate-800 bg-slate-900/70 p-8 shadow-2xl shadow-black/30" data-animate>
           <p className="text-sm uppercase tracking-[0.3em] text-cyan-300">{title}</p>
@@ -318,35 +425,121 @@ function App() {
 
   return (
     <>
-      {(isLoading || isPageTransitioning || isResultsTransitioning || transitionLeaving) ? <LoadingScreen isLeaving={transitionLeaving} /> : null}
+      {(!showOrientationPrompt && (isLoading || isPageTransitioning || isResultsTransitioning || transitionLeaving)) ? <LoadingScreen isLeaving={transitionLeaving} /> : null}
       <main className="min-h-screen bg-slate-950 text-slate-100">
-        {activePage !== 'home' ? (
-          activePage === 'faq'
-            ? renderInfoPage('FAQs', 'Helpful answers for your typing sessions', [
-                'Choose a challenge and begin typing to see your live words per minute and accuracy.',
-                'Press Tab at any time to restart the current test with a fresh passage.',
-                'The typing test keeps each new round compact, focused, and easy to repeat.',
-              ])
-            : activePage === 'privacy'
-              ? renderInfoPage('Privacy Policy', 'Your data stays simple and local', [
-                  'Typing sessions are stored only in your browser tab for short-term feedback.',
-                  'No personal account is required and no private information is collected.',
-                  'You can clear your browser storage at any time to remove the latest session snapshot.',
-                ])
-              : activePage === 'contact'
-                ? renderInfoPage('Contact', 'Say hello and share ideas', [
-                    'Reach out if you want new challenges, better pacing modes, or more curated passages.',
-                    'The site is designed to stay lightweight while still feeling polished and motivating.',
-                    'Use the back button any time to jump right back to a fresh test.',
-                  ])
-                : renderInfoPage('History', 'Recent typing sessions', sessionHistory.length > 0 ? sessionHistory.map((entry) => `${entry.timestamp} • ${entry.mode === 'words' ? `${entry.goal} words` : `${entry.goal} min`} • ${entry.wpm} WPM • ${entry.consistency}% consistency`) : ['No sessions recorded yet. Finish a test to see your history here.'])
-        ) : isPortrait ? (
-          <section className="flex min-h-screen items-center justify-center px-6 py-16 text-center" data-animate>
-            <div className="max-w-md rounded-[2rem] border border-slate-800 bg-slate-900/70 p-8 shadow-2xl shadow-black/30">
-              <h1 className="text-2xl font-semibold text-white">Rotate your device</h1>
-              <p className="mt-3 text-slate-400">This typing experience is best enjoyed in landscape mode on tablets and phones.</p>
+        {showOrientationPrompt ? (
+          <section className="fixed inset-0 z-50 flex min-h-screen items-center justify-center bg-slate-950/95 px-4 py-10 text-center backdrop-blur-sm">
+            <div className="w-full max-w-[420px] rounded-[2rem] border border-slate-800 bg-slate-900/95 p-6 shadow-2xl shadow-black/50 ring-1 ring-cyan-500/20">
+              <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-3xl bg-cyan-500/10 text-cyan-300">
+                <svg viewBox="0 0 24 24" fill="currentColor" className="h-8 w-8">
+                  <path d="M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zm6 12l4.5-4.5H13V8h-2v3.5H5.5L10 16z" />
+                </svg>
+              </div>
+              <h1 className="text-2xl font-semibold text-white">Please rotate your device</h1>
+              <p className="mt-4 text-slate-300">JustMyType is best viewed in landscape on smaller screens. Rotate your phone or tablet to continue with the typing experience.</p>
+              <p className="mt-4 text-sm text-slate-400">Once your device is in landscape, the page will refresh automatically so the app launches correctly.</p>
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="mt-6 inline-flex items-center justify-center rounded-full bg-cyan-500 px-5 py-3 text-sm font-semibold text-slate-950 transition hover:bg-cyan-400"
+              >
+                I changed orientation
+              </button>
             </div>
           </section>
+        ) : activePage !== 'home' ? (
+          activePage === 'faq' ? (
+            <div className="min-h-screen bg-slate-950 text-slate-100">
+              <div className="mx-auto flex min-h-screen max-w-5xl flex-col justify-center px-6 py-10 sm:px-8">
+                <Button
+                  type="button"
+                  onClick={() => handlePageChange('home')}
+                  variant="secondary"
+                  className="mb-6 inline-flex w-fit items-center"
+                >
+                  ← Back
+                </Button>
+                <section className="page-shell rounded-[2.5rem] border border-slate-800 bg-slate-900/70 p-8 shadow-2xl shadow-black/30" data-animate>
+                  <p className="text-sm uppercase tracking-[0.3em] text-cyan-300">FAQs</p>
+                  <h1 className="mt-3 text-3xl font-semibold text-white sm:text-4xl">Frequently asked questions</h1>
+                  <div className="mt-8 space-y-4">
+                    {faqItems.map((item, index) => (
+                      <div key={item.question} className="overflow-hidden rounded-3xl border border-slate-800 bg-slate-950/70">
+                        <button
+                          type="button"
+                          onClick={() => setOpenFAQIndex(openFAQIndex === index ? -1 : index)}
+                          className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left text-white transition hover:bg-slate-900/80"
+                        >
+                          <span className="text-base font-medium">{item.question}</span>
+                          <span className="text-2xl text-cyan-300">{openFAQIndex === index ? '−' : '+'}</span>
+                        </button>
+                        {openFAQIndex === index && (
+                          <div className="border-t border-slate-800/70 px-5 py-4 text-slate-400">
+                            {item.answer}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              </div>
+            </div>
+          ) : activePage === 'privacy' ? (
+            <div className="min-h-screen bg-slate-950 text-slate-100">
+              <div className="mx-auto flex min-h-screen max-w-5xl flex-col justify-center px-6 py-10 sm:px-8">
+                <Button
+                  type="button"
+                  onClick={() => handlePageChange('home')}
+                  variant="secondary"
+                  className="mb-6 inline-flex w-fit items-center"
+                >
+                  Back
+                </Button>
+                <section className="page-shell rounded-[2.5rem] border border-slate-800 bg-slate-900/70 p-8 shadow-2xl shadow-black/30" data-animate>
+                  <p className="text-sm uppercase tracking-[0.3em] text-cyan-300">Privacy Policy</p>
+                  <h1 className="mt-3 text-3xl font-semibold text-white sm:text-4xl">Our privacy promise</h1>
+                  <p className="mt-6 text-slate-400 leading-8">
+                    JustMyType is built to keep your typing experience fast, private, and local. Your session results are stored only in your browser, with no account required and no personally identifiable information collected. The app uses local storage for recent session history and session storage for the current performance snapshot. If you clear your browser data, all local results are removed.
+                  </p>
+                </section>
+              </div>
+            </div>
+          ) : activePage === 'contact' ? (
+            <div className="min-h-screen bg-slate-950 text-slate-100">
+              <div className="mx-auto flex min-h-screen max-w-5xl flex-col justify-center px-6 py-10 sm:px-8">
+                <Button
+                  type="button"
+                  onClick={() => handlePageChange('home')}
+                  variant="secondary"
+                  className="mb-6 inline-flex w-fit items-center"
+                >
+                  Back
+                </Button>
+                <section className="page-shell rounded-[2.5rem] border border-slate-800 bg-slate-900/70 p-8 shadow-2xl shadow-black/30" data-animate>
+                  <p className="text-sm uppercase tracking-[0.3em] text-cyan-300">Contact</p>
+                  <h1 className="mt-3 text-3xl font-semibold text-white sm:text-4xl">Thanks for trying JustMyType</h1>
+                  <p className="mt-6 text-slate-400 leading-8">
+                    We appreciate you using JustMyType to practice your typing. If you want to follow updates or reach out, connect on the social links below.
+                  </p>
+                  <div className="mt-8 flex flex-wrap gap-3">
+                    {socialLinks.map((link) => (
+                      <a
+                        key={link.label}
+                        href={link.href}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="rounded-2xl border border-slate-800 bg-slate-950/80 px-4 py-3 text-sm text-slate-300 transition hover:border-cyan-400 hover:text-cyan-300 hover:shadow-lg"
+                      >
+                        {link.label}
+                      </a>
+                    ))}
+                  </div>
+                </section>
+              </div>
+            </div>
+          ) : (
+            renderInfoPage('History', 'Recent typing sessions', sessionHistory.length > 0 ? sessionHistory.map((entry) => `${entry.timestamp} • ${entry.mode === 'words' ? `${entry.goal} words` : `${entry.goal} min`} • ${entry.wpm} WPM • ${entry.consistency}% consistency`) : ['No sessions recorded yet. Finish a test to see your history here.'])
+          )
         ) : (
           <div className="mx-auto flex min-h-screen max-w-7xl flex-col justify-center px-4 py-10 sm:px-6 lg:px-8">
             <section className="space-y-6" data-animate>
@@ -359,6 +552,7 @@ function App() {
                     started={started}
                     completed={completed}
                     elapsedSeconds={elapsedSeconds}
+                    timerLabel={timerLabel}
                     metrics={metrics}
                     modeLabel={modeLabel}
                     onRestart={handleRestart}
@@ -392,7 +586,7 @@ function App() {
                     <div className="relative">
                       <div className="absolute inset-0 rounded-2xl border border-white/10 bg-black/20 shadow-2xl backdrop-blur-xl" />
                       <div className="relative flex items-end gap-x-2 p-2">
-                        <a href="https://github.com/HaydrianTumbagahon/typing-test" target="_blank" rel="noreferrer" className="relative" aria-label="GitHub">
+                        <a href="https://github.com/HaydrianTumbagahon/typing-test" target="_blank" rel="noreferrer" className="relative" aria-label="JustMyType GitHub">
                           <div style={{ clipPath: 'url(#squircleClip)' }} className="flex h-14 w-14 cursor-pointer items-center justify-center rounded-xl border border-gray-600/50 bg-gradient-to-br from-gray-700 to-gray-900 shadow-lg transition-all duration-300 ease-out hover:-translate-y-2 hover:scale-110 hover:shadow-2xl">
                             <svg viewBox="0 0 24 24" fill="currentColor" className="h-8 w-8 text-white" xmlns="http://www.w3.org/2000/svg">
                               <path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z" />
@@ -405,7 +599,7 @@ function App() {
                 </div>
               </div>
               <div className="mt-6 flex justify-center border-t border-slate-800/80 pt-6">
-                <p className="text-sm text-slate-500">Created by Ryven</p>
+                <p className="text-sm text-slate-500">Created by ryven</p>
               </div>
             </footer>
           </div>

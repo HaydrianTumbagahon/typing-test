@@ -1,6 +1,6 @@
 export function LoadingScreen({ isLeaving }) {
   return (
-    <div className={`fixed inset-0 z-50 flex items-center justify-center bg-slate-950/95 backdrop-blur-sm transition-opacity duration-500 ${isLeaving ? 'opacity-0' : 'opacity-100'}`}>
+    <div className={`fixed inset-0 z-50 flex items-center justify-center bg-slate-950/95 backdrop-blur-sm transition-opacity duration-500 ${isLeaving ? 'opacity-0 pointer-events-none' : 'opacity-100 pointer-events-auto'}`}>
       <div className="flex flex-col items-center gap-3">
         <aside className="loader" style={{ '--wh-number': 24 }}>
           <div className="pixel" />
