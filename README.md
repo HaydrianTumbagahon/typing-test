@@ -1,16 +1,23 @@
-# React + Vite
+# React + Vite + Tailwind Starter
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+This project is a modern React application built with Vite and Tailwind CSS. It includes reusable UI components and a production-ready build setup for deployment on Vercel.
 
-Currently, two official plugins are available:
+## Scripts
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- npm install — install dependencies
+- npm run dev — start the local development server
+- npm run build — create a production build
+- npm run preview — preview the production build locally
 
-## React Compiler
+## Deployment
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Vercel will automatically detect the Vite app and run the build command:
 
-## Expanding the Oxlint configuration
+- Build Command: npm run build
+- Output Directory: dist
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+## Project structure
+
+- src/components — reusable UI components such as buttons and cards
+- src/App.jsx — main page composition
+- src/index.css — Tailwind and global styles
