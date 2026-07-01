@@ -1,5 +1,5 @@
 const variants = {
-  primary: 'bg-cyan-500 text-slate-950 hover:bg-cyan-400',
+  primary: 'bg-blue-600 text-white hover:bg-blue-500',
   secondary: 'border border-slate-700 bg-slate-900/70 text-slate-100 hover:border-slate-500 hover:bg-slate-800',
 }
 
@@ -7,10 +7,12 @@ export function Button({ children, variant = 'primary', className = '', ...props
   return (
     <button
       type="button"
-      className={`rounded-full px-5 py-3 text-sm font-medium transition-colors ${variants[variant]} ${className}`.trim()}
+      className={`pushable ${className}`.trim()}
       {...props}
     >
-      {children}
+      <span className="shadow" />
+      <span className="edge" />
+      <span className={`front ${variants[variant]}`}>{children}</span>
     </button>
   )
 }
