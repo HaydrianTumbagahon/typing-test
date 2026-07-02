@@ -5,14 +5,14 @@ const rows = [
   ['z', 'x', 'c', 'v', 'b', 'n', 'm', ',', '.', '/'],
 ]
 
-export function Keyboard({ activeKey }) {
+export function Keyboard({ activeKeys }) {
   return (
     <div className="mt-6 overflow-x-auto p-4 sm:p-6">
       <div className="mx-auto flex max-w-3xl flex-col items-center gap-2">
         {rows.map((row, rowIndex) => (
           <div key={rowIndex} className="flex flex-wrap justify-center gap-2">
             {row.map((key) => {
-              const isActive = activeKey === key.toLowerCase()
+              const isActive = (activeKeys || []).includes(key.toLowerCase())
               return (
                 <div
                   key={key}

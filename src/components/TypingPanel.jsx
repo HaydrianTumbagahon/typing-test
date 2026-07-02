@@ -4,6 +4,7 @@ import { Button } from './Button'
 export function TypingPanel({
   sampleText,
   typedValue,
+  entries,
   currentIndex,
   started,
   completed,
@@ -20,6 +21,7 @@ export function TypingPanel({
   onTextChange,
   inputRef,
   onViewHistory,
+  capsLockOn = false,
 }) {
   const viewportRef = useRef(null)
   const maxVisibleLines = 3
@@ -129,30 +131,30 @@ export function TypingPanel({
               <button type="button" onClick={() => onModeChange('words', 30)} className={`rounded-full px-3 py-1 text-sm transition ${testMode === 'words' ? 'bg-cyan-500/20 text-cyan-300' : 'bg-slate-900/80 text-slate-400'}`}>
                 Words
               </button>
-              <button type="button" onClick={() => onModeChange('time', 1)} className={`rounded-full px-3 py-1 text-sm transition ${testMode === 'time' ? 'bg-cyan-500/20 text-cyan-300' : 'bg-slate-900/80 text-slate-400'}`}>
+              <button type="button" onClick={() => onModeChange('time', timeOptions?.[0] ?? 10)} className={`rounded-full px-3 py-1 text-sm transition ${testMode === 'time' ? 'bg-cyan-500/20 text-cyan-300' : 'bg-slate-900/80 text-slate-400'}`}>
                 Time
               </button>
             </div>
             <div className="flex flex-wrap gap-2">
-              {(testMode === 'words' ? wordOptions : timeOptions).map((option) => (
+                {(testMode === 'words' ? wordOptions : timeOptions).map((option) => (
                 <button
                   key={option}
                   type="button"
                   onClick={() => onModeChange(testMode, option)}
                   className={`rounded-full border px-3 py-1 text-sm transition ${goalValue === option ? 'border-cyan-400 bg-cyan-500/15 text-cyan-300' : 'border-slate-700 bg-slate-900/80 text-slate-400 hover:text-white'}`}
                 >
-                  {option} {testMode === 'words' ? 'words' : 'min'}
+                  {option} {testMode === 'words' ? 'words' : 'sec'}
                 </button>
               ))}
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-2">
             <span className="rounded-full border border-cyan-500/30 bg-cyan-500/10 px-3 py-1 text-sm text-cyan-300">
               {timerLabel}
             </span>
             <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-sm text-emerald-300">
-              {completed ? 'Complete' : 'In progress'}
+              {completed ? 'Complete' : (started ? 'In progress' : 'Ready')}
             </span>
             <span className="rounded-full border border-slate-700 bg-slate-900/80 px-3 py-1 text-sm text-slate-300">
               {modeLabel}
@@ -179,10 +181,17 @@ export function TypingPanel({
           </div>
         </div>
 
+        {capsLockOn && (
+          <div className="mt-6 flex items-center gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-300">
+            <span className="font-semibold">Caps Lock is on</span>
+            <span className="text-amber-200/80">Turn it off to avoid accidental capital letters.</span>
+          </div>
+        )}
+
         <div className="mt-6">
           <div
             ref={viewportRef}
-            className="relative flex min-h-[10rem] max-h-[42vh] flex-col overflow-auto rounded-[1.5rem] border border-slate-800 bg-slate-950/80 p-6 shadow-inner shadow-black/20 transition focus-within:border-cyan-400 sm:p-8"
+            className="relative flex min-h-[10rem] max-h-[42vh] flex-col overflow-auto rounded-[1.5rem] border border-slate-800 bg-slate-950/80 p-6 shadow-inner shadow-black/20 transition focus-within:border-cyan-400 sm:p-8 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
             onClick={() => inputRef?.current?.focus()}
           >
             <p className="whitespace-pre-wrap break-words text-center text-lg leading-9 text-slate-200 sm:text-xl">
@@ -190,19 +199,69 @@ export function TypingPanel({
                 if (item.isBreak) {
                   return <br key={`break-${index}`} />
                 }
-
-                const typedChar = typedValue[item.globalIndex]
+                const entry = entries?.[item.globalIndex]
+                const typedChar = entry?.typedChar ?? typedValue?.[item.globalIndex]
                 let stateClass = 'text-slate-300 opacity-60'
 
-                if (item.globalIndex !== null && item.globalIndex < typedValue.length) {
-                  stateClass = typedChar === item.char ? 'text-emerald-400 opacity-100' : 'text-rose-400 opacity-100'
+                if (item.globalIndex !== null && entry) {
+                  stateClass = entry.status === 'correct' ? 'text-emerald-400 opacity-100' : entry.status === 'wrong' ? 'text-rose-400 opacity-100' : 'text-slate-300 opacity-60'
                 } else if (item.globalIndex === currentIndex && !completed) {
                   stateClass = 'text-slate-100 opacity-100'
                 }
 
+                // Check if this word has any mistakes
+                let wordHasMistake = false
+                if (item.char !== ' ' && item.globalIndex !== null) {
+                  let wordStart = item.globalIndex
+                  while (wordStart > 0 && sampleText[wordStart - 1] !== ' ') {
+                    wordStart -= 1
+                  }
+                  let wordEnd = item.globalIndex
+                  while (wordEnd < sampleText.length && sampleText[wordEnd] !== ' ') {
+                    wordEnd += 1
+                  }
+                  for (let i = wordStart; i < wordEnd; i++) {
+                    if (entries?.[i]?.status === 'wrong') {
+                      wordHasMistake = true
+                      break
+                    }
+                  }
+                }
+
+                const isActive = item.globalIndex === currentIndex && !completed
+
+                // Calculate underline style - only apply to non-space characters
+                let underlineStyle = {}
+                if (item.char !== ' ') {
+                  if (isActive) {
+                    underlineStyle = {
+                      textDecorationLine: 'underline',
+                      textDecorationColor: 'rgb(34, 211, 238)',
+                      textUnderlineOffset: '2px',
+                    }
+                  } else if (wordHasMistake) {
+                    underlineStyle = {
+                      textDecorationLine: 'underline',
+                      textDecorationColor: 'rgba(244, 63, 94, 0.6)',
+                      textUnderlineOffset: '2px',
+                    }
+                  }
+                }
+
                 return (
-                  <span key={`${item.char}-${index}`} className={stateClass}>
-                    {item.char}
+                  <span key={`${item.char}-${index}`} className="inline-flex flex-col items-center px-[1px]">
+                    <span 
+                      className={`typing-char ${entry?.status === 'wrong' ? 'wrong' : ''} ${stateClass}`}
+                      style={underlineStyle}
+                    >
+                      {item.char}
+                    </span>
+                    {/* show the wrong typed character below the sample char when present */}
+                    {entry?.status === 'wrong' && typedChar ? (
+                      <span className="mt-1 text-[10px] leading-[10px] text-rose-400 animate-pulse">{typedChar}</span>
+                    ) : (
+                      <span className="mt-1 text-[10px] leading-[10px] text-transparent">&nbsp;</span>
+                    )}
                   </span>
                 )
               })}
